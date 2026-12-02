@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "190253434171",
+    "project_id": "skillora-ee26d",
+    "storage_bucket": "skillora-ee26d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:190253434171:android:127d454d02c5e72470631e",
+        "android_client_info": {
+          "package_name": "com.example.skillora"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyANu9JEstNp4I5zO0ovGic2zmALRGEr984"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

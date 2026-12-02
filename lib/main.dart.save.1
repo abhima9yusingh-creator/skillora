@@ -1,0 +1,1079 @@
+import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'firebase_options.dart';
+
+const Color navy = Color(0xFF070B1E);
+const Color cardColor = Color(0xFF111A35);
+const Color blue = Color(0xFF356BFF);
+const Color teal = Color(0xFF20D6B0);
+const Color muted = Color(0xFF9BA8C7);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  runApp(const SkilloraApp());
+}
+
+class SkilloraApp extends StatefulWidget {
+  const SkilloraApp({super.key});
+
+  @override
+  State<SkilloraApp> createState() => _SkilloraAppState();
+}
+
+class _SkilloraAppState extends State<SkilloraApp> {
+  ThemeMode mode = ThemeMode.dark;
+
+  void toggleTheme() {
+    setState(() {
+      mode = mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Skillora',
+      debugShowCheckedModeBanner: false,
+      themeMode: mode,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: blue),
+      ),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: navy,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: blue,
+          brightness: Brightness.dark,
+        ),
+      ),
+      home: AuthGate(
+        isDark: mode == ThemeMode.dark,
+        onThemeToggle: toggleTheme,
+      ),
+    );
+  }
+}
+
+class AuthGate extends StatelessWidget {
+  final bool isDark;
+  final VoidCallback onThemeToggle;
+
+  const AuthGate({
+    super.key,
+    required this.isDark,
+    required this.onThemeToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            backgroundColor: navy,
+            body: Center(
+              child: CircularProgressIndicator(color: teal),
+            ),
+          );
+        }
+
+        if (snapshot.hasData) {
+          return SkilloraHome(
+            isDark: isDark,
+            onThemeToggle: onThemeToggle,
+          );
+        }
+
+        return AuthPage(
+          isDark: isDark,
+          onThemeToggle: onThemeToggle,
+        );
+      },
+    );
+  }
+}
+
+// BRAND LOGO
+class SkilloraMark extends StatelessWidget {
+  final double size;
+
+  const SkilloraMark({super.key, this.size = 72});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.28),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [teal, Color(0xFF1679FF), Color(0xFF3935E8)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: blue.withValues(alpha: 0.30),
+            blurRadius: 24,
+          ),
+        ],
+      ),
+      child: Text(
+        'S',
+        style: TextStyle(
+          fontSize: size * 0.70,
+          fontWeight: FontWeight.w900,
+          color: Colors.white,
+          height: 1,
+        ),
+      ),
+    );
+  }
+}
+
+// LOGIN AND SIGNUP
+class AuthPage extends StatefulWidget {
+  final bool isDark;
+  final VoidCallback onThemeToggle;
+
+  const AuthPage({
+    super.key,
+    required this.isDark,
+    required this.onThemeToggle,
+  });
+
+  @override
+  State<AuthPage> createState() => _AuthPageState();
+}
+
+class _AuthPageState extends State<AuthPage> {
+  final formKey = GlobalKey<FormState>();
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+
+  bool isLogin = true;
+  bool hidePassword = true;
+  bool loading = false;
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  void message(String value) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(value),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> submit() async {
+    if (!formKey.currentState!.validate()) return;
+
+    FocusScope.of(context).unfocus();
+    setState(() => loading = true);
+
+    try {
+      final email = emailController.text.trim();
+      final password = passwordController.text;
+
+      if (isLogin) {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      } else {
+        await FirebaseAuth.instance.createUserWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      String error;
+
+      switch (e.code) {
+        case 'invalid-email':
+          error = 'Please enter a valid email.';
+          break;
+        case 'invalid-credential':
+        case 'wrong-password':
+        case 'user-not-found':
+          error = 'Incorrect email or password.';
+          break;
+        case 'email-already-in-use':
+          error = 'Account already exists. Please sign in.';
+          break;
+        case 'weak-password':
+          error = 'Password must be at least 6 characters.';
+          break;
+        case 'operation-not-allowed':
+          error = 'Enable Email/Password in Firebase Console.';
+          break;
+        case 'network-request-failed':
+          error = 'Network error. Check your internet.';
+          break;
+        default:
+          error = e.message ?? 'Authentication failed.';
+      }
+
+      message(error);
+    } catch (e) {
+      message('Something went wrong: $e');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> resetPassword() async {
+    final email = emailController.text.trim();
+
+    if (!email.contains('@')) {
+      message('Enter your email address first.');
+      return;
+    }
+
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      message('Password reset email sent.');
+    } on FirebaseAuthException catch (e) {
+      message(e.message ?? 'Could not send reset email.');
+    }
+  }
+
+  InputDecoration decoration(
+    String hint,
+    IconData icon,
+    Color field,
+    Color border,
+    Color secondary,
+  ) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: TextStyle(color: secondary, fontSize: 13),
+      prefixIcon: Icon(icon, color: secondary),
+      filled: true,
+      fillColor: field,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 15,
+        vertical: 17,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: BorderSide(color: border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: BorderSide(color: border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(15),
+        borderSide: const BorderSide(color: blue, width: 1.5),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = widget.isDark;
+    final background = dark ? navy : const Color(0xFFF4F7FF);
+    final foreground = dark ? Colors.white : const Color(0xFF101936);
+    final secondary = dark ? muted : const Color(0xFF66718C);
+    final field = dark ? cardColor : Colors.white;
+    final border = dark
+        ? const Color(0xFF29365B)
+        : const Color(0xFFDCE4F3);
+
+    return Scaffold(
+      backgroundColor: background,
+      body: Stack(
+        children: [
+          Positioned(
+            top: -130,
+            right: -100,
+            child: Container(
+              width: 300,
+              height: 300,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: blue.withValues(alpha: dark ? 0.18 : 0.08),
+                    blurRadius: 100,
+                    spreadRadius: 35,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            top: 210,
+            left: -170,
+            child: Container(
+              width: 300,
+              height: 300,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: teal.withValues(alpha: dark ? 0.10 : 0.06),
+                    blurRadius: 100,
+                    spreadRadius: 35,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: IconButton(
+                          onPressed: widget.onThemeToggle,
+                          icon: Icon(
+                            dark ? Icons.light_mode : Icons.dark_mode,
+                            color: foreground,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      const Center(child: SkilloraMark(size: 76)),
+                      const SizedBox(height: 17),
+                      Center(
+                        child: RichText(
+                          text: TextSpan(
+                            style: TextStyle(
+                              color: foreground,
+                              fontSize: 37,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -1.5,
+                            ),
+                            children: const [
+                              TextSpan(text: 'Skill'),
+                              TextSpan(
+                                text: 'ora',
+                                style: TextStyle(color: teal),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Center(
+                        child: Text(
+                          'SHARE SKILLS  •  GROW TOGETHER',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: secondary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 2,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 34),
+                      Text(
+                        isLogin ? 'Welcome back!' : 'Create your account',
+                        style: TextStyle(
+                          color: foreground,
+                          fontSize: 27,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        isLogin
+                            ? 'Sign in and continue your learning journey.'
+                            : 'Join Skillora and start growing your skills.',
+                        style: TextStyle(color: secondary, height: 1.5),
+                      ),
+                      const SizedBox(height: 25),
+                      Container(
+                        padding: const EdgeInsets.all(21),
+                        decoration: BoxDecoration(
+                          color: field.withValues(alpha: dark ? 0.94 : 1),
+                          borderRadius: BorderRadius.circular(25),
+                          border: Border.all(color: border),
+                          boxShadow: [
+                            BoxShadow(
+                              color: blue.withValues(alpha: 0.06),
+                              blurRadius: 30,
+                              offset: const Offset(0, 12),
+                            ),
+                          ],
+                        ),
+                        child: Form(
+                          key: formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'Email address',
+                                style: TextStyle(
+                                  color: foreground,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 9),
+                              TextFormField(
+                                controller: emailController,
+                                keyboardType: TextInputType.emailAddress,
+                                textInputAction: TextInputAction.next,
+                                autofillHints: const [AutofillHints.email],
+                                style: TextStyle(color: foreground),
+                                decoration: decoration(
+                                  'you@example.com',
+                                  Icons.mail_outline_rounded,
+                                  field,
+                                  border,
+                                  secondary,
+                                ),
+                                validator: (value) {
+                                  final email = value?.trim() ?? '';
+                                  if (!RegExp(
+                                    r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                                  ).hasMatch(email)) {
+                                    return 'Enter a valid email address.';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 20),
+                              Text(
+                                'Password',
+                                style: TextStyle(
+                                  color: foreground,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 9),
+                              TextFormField(
+                                controller: passwordController,
+                                obscureText: hidePassword,
+                                textInputAction: TextInputAction.done,
+                                onFieldSubmitted: (_) => submit(),
+                                style: TextStyle(color: foreground),
+                                decoration: decoration(
+                                  'Enter your password',
+                                  Icons.lock_outline_rounded,
+                                  field,
+                                  border,
+                                  secondary,
+                                ).copyWith(
+                                  suffixIcon: IconButton(
+                                    onPressed: () {
+                                      setState(() {
+                                        hidePassword = !hidePassword;
+                                      });
+                                    },
+                                    icon: Icon(
+                                      hidePassword
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                      color: secondary,
+                                    ),
+                                  ),
+                                ),
+                                validator: (value) {
+                                  if (value == null || value.isEmpty) {
+                                    return 'Password is required.';
+                                  }
+                                  if (value.length < 6) {
+                                    return 'Use at least 6 characters.';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              if (isLogin)
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton(
+                                    onPressed: resetPassword,
+                                    child: const Text(
+                                      'Forgot password?',
+                                      style: TextStyle(color: teal),
+                                    ),
+                                  ),
+                                )
+                              else
+                                const SizedBox(height: 20),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                height: 56,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFF356BFF),
+                                        Color(0xFF2451DF),
+                                        Color(0xFF117FA9),
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: ElevatedButton(
+                                    onPressed: loading ? null : submit,
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.transparent,
+                                      disabledBackgroundColor:
+                                          Colors.transparent,
+                                      shadowColor: Colors.transparent,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                    ),
+                                    child: loading
+                                        ? const SizedBox(
+                                            width: 22,
+                                            height: 22,
+                                            child: CircularProgressIndicator(
+                                              color: Colors.white,
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Text(
+                                                isLogin
+                                                    ? 'Sign In'
+                                                    : 'Create Account',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 16,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              const Icon(
+                                                Icons.arrow_forward_rounded,
+                                                color: Colors.white,
+                                              ),
+                                            ],
+                                          ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    isLogin
+                                        ? "Don't have an account?"
+                                        : 'Already have an account?',
+                                    style: TextStyle(
+                                      color: secondary,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: loading
+                                        ? null
+                                        : () {
+                                            setState(() {
+                                              isLogin = !isLogin;
+                                              passwordController.clear();
+                                              formKey.currentState?.reset();
+                                            });
+                                          },
+                                    child: Text(
+                                      isLogin ? 'Sign Up' : 'Sign In',
+                                      style: const TextStyle(
+                                        color: teal,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 26),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.verified_user_outlined,
+                            color: teal,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              'Your learning journey starts here',
+                              style: TextStyle(
+                                color: secondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// HOME
+class SkilloraHome extends StatefulWidget {
+  final bool isDark;
+  final VoidCallback onThemeToggle;
+
+  const SkilloraHome({
+    super.key,
+    required this.isDark,
+    required this.onThemeToggle,
+  });
+
+  @override
+  State<SkilloraHome> createState() => _SkilloraHomeState();
+}
+
+class _SkilloraHomeState extends State<SkilloraHome> {
+  int selectedIndex = 0;
+
+  Future<void> signOut() async {
+    await FirebaseAuth.instance.signOut();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      const HomeTab(),
+      const ExploreTab(),
+      const WalletTab(),
+      ProfileTab(
+        isDark: widget.isDark,
+        onThemeToggle: widget.onThemeToggle,
+        onSignOut: signOut,
+      ),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            const SkilloraMark(size: 35),
+            const SizedBox(width: 10),
+            RichText(
+              text: TextSpan(
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                  fontSize: 23,
+                  fontWeight: FontWeight.w900,
+                ),
+                children: const [
+                  TextSpan(text: 'Skill'),
+                  TextSpan(
+                    text: 'ora',
+                    style: TextStyle(color: teal),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: IndexedStack(
+        index: selectedIndex,
+        children: pages,
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: selectedIndex,
+        onDestinationSelected: (index) {
+          setState(() => selectedIndex = index);
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.explore_outlined),
+            selectedIcon: Icon(Icons.explore_rounded),
+            label: 'Explore',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.account_balance_wallet_outlined),
+            selectedIcon: Icon(Icons.account_balance_wallet_rounded),
+            label: 'Wallet',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Profile',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class HomeTab extends StatelessWidget {
+  const HomeTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final email = FirebaseAuth.instance.currentUser?.email ?? 'Learner';
+    final name = email.split('@').first;
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          'Hey, $name 👋',
+          style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 7),
+        const Text(
+          'Ready to learn something new today?',
+          style: TextStyle(color: muted),
+        ),
+        const SizedBox(height: 25),
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: const LinearGradient(
+              colors: [Color(0xFF2455E8), Color(0xFF087F91)],
+            ),
+          ),
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 30),
+              SizedBox(height: 17),
+              Text(
+                'Grow your skills.\nUnlock your potential.',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 25,
+                  height: 1.25,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              SizedBox(height: 10),
+              Text(
+                'Learn together. Achieve together.',
+                style: TextStyle(color: Colors.white70),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 28),
+        const SectionTitle('Your Bitz wallet'),
+        const SizedBox(height: 13),
+        const InfoCard(
+          icon: Icons.bolt_rounded,
+          title: '120 Bitz',
+          subtitle: 'Your demo wallet balance',
+          color: teal,
+        ),
+        const SizedBox(height: 27),
+        const SectionTitle('Explore skills'),
+        const SizedBox(height: 13),
+        const Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            SkillChip(Icons.code_rounded, 'Coding'),
+            SkillChip(Icons.palette_outlined, 'Design'),
+            SkillChip(Icons.campaign_outlined, 'Marketing'),
+            SkillChip(Icons.camera_alt_outlined, 'Photography'),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class ExploreTab extends StatelessWidget {
+  const ExploreTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: const [
+        Text(
+          'Explore Skills',
+          style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800),
+        ),
+        SizedBox(height: 8),
+        Text(
+          'Discover something new to learn or share.',
+          style: TextStyle(color: muted),
+        ),
+        SizedBox(height: 22),
+        InfoCard(
+          icon: Icons.code_rounded,
+          title: 'Programming',
+          subtitle: 'Coding, apps and web development',
+          color: blue,
+        ),
+        SizedBox(height: 12),
+        InfoCard(
+          icon: Icons.brush_rounded,
+          title: 'Creative Design',
+          subtitle: 'Design, illustration and creativity',
+          color: teal,
+        ),
+        SizedBox(height: 12),
+        InfoCard(
+          icon: Icons.business_center_outlined,
+          title: 'Business Skills',
+          subtitle: 'Communication and entrepreneurship',
+          color: Colors.orange,
+        ),
+      ],
+    );
+  }
+}
+
+class WalletTab extends StatelessWidget {
+  const WalletTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: const [
+        Text(
+          'My Wallet',
+          style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800),
+        ),
+        SizedBox(height: 20),
+        InfoCard(
+          icon: Icons.bolt_rounded,
+          title: '120 Bitz',
+          subtitle: 'Demo balance — not real currency',
+          color: teal,
+        ),
+        SizedBox(height: 18),
+        Text(
+          'Your transactions will appear here as the wallet feature is built.',
+          style: TextStyle(color: muted, height: 1.5),
+        ),
+      ],
+    );
+  }
+}
+
+class ProfileTab extends StatelessWidget {
+  final bool isDark;
+  final VoidCallback onThemeToggle;
+  final VoidCallback onSignOut;
+
+  const ProfileTab({
+    super.key,
+    required this.isDark,
+    required this.onThemeToggle,
+    required this.onSignOut,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final email = FirebaseAuth.instance.currentUser?.email ?? 'Learner';
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const Text(
+          'My Profile',
+          style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 24),
+        const Center(child: SkilloraMark(size: 76)),
+        const SizedBox(height: 15),
+        Center(
+          child: Text(
+            email,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 30),
+        ListTile(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          tileColor: cardColor,
+          leading: const Icon(Icons.palette_outlined, color: teal),
+          title: Text(isDark ? 'Dark mode' : 'Light mode'),
+          trailing: Switch(
+            value: isDark,
+            onChanged: (_) => onThemeToggle(),
+            activeThumbColor: teal,
+          ),
+          onTap: onThemeToggle,
+        ),
+        const SizedBox(height: 12),
+        ListTile(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          tileColor: cardColor,
+          leading: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+          title: const Text('Sign out'),
+          onTap: () async {
+            final confirm = await showDialog<bool>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('Sign out?'),
+                content: const Text('Are you sure you want to sign out?'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: const Text('Sign out'),
+                  ),
+                ],
+              ),
+            );
+
+            if (confirm == true) onSignOut();
+          },
+        ),
+      ],
+    );
+  }
+}
+
+// REUSABLE WIDGETS
+class SectionTitle extends StatelessWidget {
+  final String title;
+
+  const SectionTitle(this.title, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title,
+      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+    );
+  }
+}
+
+class InfoCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+
+  const InfoCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(19),
+        border: Border.all(color: const Color(0xFF29365B)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            height: 48,
+            width: 48,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.13),
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: Icon(icon, color: color, size: 25),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  subtitle,
+                  style: const TextStyle(color: muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class SkillChip extends StatelessWidget {
+  final IconData icon;
+  final String title;
+
+  const SkillChip(this.icon, this.title, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: const Color(0xFF29365B)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: teal, size: 19),
+          const SizedBox(width: 8),
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
